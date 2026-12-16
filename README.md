@@ -30,30 +30,57 @@ Average classification accuracy: **95.0%** on 30-page holdout set.
 
 ## Quick Start
 
-### Use the API (Recommended)
+### Use the API (Recommended, includes the Spanish description)
 
 ```python
-from client import WeatherDiaryAPI
+from client import extract, extract_batch
 
-api = WeatherDiaryAPI()
-result = api.extract("diary_page.png")
-print(api.parse(result))
+result = extract("diary_page.png")
+results = extract_batch("diary_pages/", limit=10, save_to="results.json")
 ```
 
-### Run Locally (Classification Only, No VLM)
+### Run Locally (Classification and regression only, no VLM)
 
 ```bash
 pip install -r requirements.txt
+```
 
-python -c "
-from weather_diary import WeatherDiaryExtractor
-e = WeatherDiaryExtractor('./models')
-print(e.extract('diary_page.png'))
-"
+```python
+from weather_diary import extract, extract_batch
 
-# Or as an API server
+result = extract("diary_page.png")
+results = extract_batch("diary_pages/", save_to="results.json")
+```
+
+For batches, `save_to` saves results after every page. Running the same call again skips pages already saved, so a run that stops (for example when the free GPU quota runs out) continues from where it left off. `limit` sets how many new pages to do in one run.
+
+Both return the same keys:
+
+```json
+{
+  "nubes": "cumulus", "nubes_confidence": 78.7,
+  "olor": "alto", "olor_confidence": 92.0,
+  "lluvia": "moderada", "lluvia_confidence": 99.6,
+  "viento": "moderada", "viento_confidence": 99.7,
+  "humidity_percent": 46,
+  "temperature_celsius": 31,
+  "image": "diary_page.png"
+}
+```
+
+The API version also returns `"descripcion"`, exactly as the HuggingFace Space gives it.
+Models load once on the first call and are reused after that.
+Advanced users can still use the `WeatherDiaryExtractor` and `WeatherDiaryAPI` classes directly.
+
+### Run as a self hosted server
+
+```bash
 uvicorn api:app --host 0.0.0.0 --port 8000
 ```
+
+### Demo notebook
+
+Open `demo.ipynb` in Google Colab for a step by step demo: one page, a local batch on all pages, a resumable batch through the HuggingFace Space, and a check that both give the same results.
 
 ## Repository Structure
 
@@ -61,6 +88,7 @@ weather_diary.py Core extraction pipeline (6 ResNet-18 models)
 api.py FastAPI server for self-hosting (classification + regression)
 app.py HuggingFace Space version (ResNet + Qwen VLM, reference copy)
 client.py Production API client for the deployed HuggingFace Space
+demo.ipynb Colab demo: single page, batch runs with resume, local vs API check
 models/ 6 ResNet-18 model checkpoints (Git LFS, 269 MB total)
 API.md Full API documentation with request/response examples
 ARCHITECTURE.md Pipeline architecture, training details, deployment options

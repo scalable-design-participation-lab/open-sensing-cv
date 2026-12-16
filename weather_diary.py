@@ -2,6 +2,13 @@
 Weather Diary Extraction Pipeline
 Scalable Design Participation Lab | Northeastern University
 Author: Jas Jain | Advisor: Prof. Carlos Sandoval Olascoaga
+
+Simple usage (everything else is handled inside this file):
+
+    from weather_diary import extract, extract_batch
+
+    result = extract("page_001.png")           # one page, one dict back
+    results = extract_batch("diary_pages/")    # a whole folder, list of dicts
 """
 
 import os
@@ -209,10 +216,97 @@ class WeatherDiaryExtractor:
         return cv2.cvtColor(crop, cv2.COLOR_BGR2RGB)
 
 
+# ===============================================================
+# Simple public functions
+# These are the only functions most people need. Model loading,
+# cropping and tensor steps all stay inside the class above.
+# ===============================================================
+
+__all__ = ["extract", "extract_batch", "WeatherDiaryExtractor"]
+
+# models folder sits next to this file by default
+DEFAULT_MODELS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "models")
+
+# the models are loaded once and reused for every call
+_extractor = None
+
+
+def _get_extractor(models_dir=None):
+    global _extractor
+    models_dir = models_dir or DEFAULT_MODELS_DIR
+    # load again only if this is the first call or a new folder was given
+    if _extractor is None or _extractor.models_dir != models_dir:
+        _extractor = WeatherDiaryExtractor(models_dir)
+    return _extractor
+
+
+def extract(image, models_dir=None):
+    """Read one diary page and return all fields as a dict.
+
+    image: path to the page image, or an RGB numpy array
+    models_dir: optional, folder with the 6 .pth files
+    """
+    return _get_extractor(models_dir).extract(image)
+
+
+def _load_saved(save_to):
+    # read results saved by an earlier run, so finished pages are skipped
+    if save_to and os.path.exists(save_to):
+        with open(save_to) as f:
+            return {r["image"]: r for r in json.load(f)}
+    return {}
+
+
+def _save(save_to, done):
+    # write to a temp file first, then swap, so a crash never breaks the saved file
+    tmp = save_to + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(sorted(done.values(), key=lambda r: r["image"]), f, indent=2, ensure_ascii=False)
+    os.replace(tmp, save_to)
+
+
+def extract_batch(folder, models_dir=None, save_to=None, limit=None):
+    """Read every .png/.jpg page in a folder and return a list of dicts.
+
+    save_to: optional JSON path. Results are saved after every page. If the
+             file already exists, pages already in it are skipped, so running
+             the same call again continues from where it stopped.
+    limit:   optional, only do this many new pages in this run.
+
+    One bad image does not stop the batch. Failed pages get an "error",
+    are not saved, and are tried again on the next run.
+    """
+    extractor = _get_extractor(models_dir)
+    pages = sorted(f for f in os.listdir(folder)
+                   if f.lower().endswith((".jpg", ".jpeg", ".png")))
+    done = _load_saved(save_to)
+    todo = [p for p in pages if p not in done]
+    if limit:
+        todo = todo[:limit]
+    if save_to:
+        print(f"{len(done)} pages already saved, {len(todo)} to do now")
+
+    failed = []
+    for fname in todo:
+        try:
+            result = extractor.extract(os.path.join(folder, fname))
+        except Exception as e:
+            result = {"error": str(e)}
+        result["image"] = fname
+        if "error" in result:
+            failed.append(result)
+            continue
+        done[fname] = result
+        if save_to:
+            _save(save_to, done)
+
+    return sorted(list(done.values()) + failed, key=lambda r: r["image"])
+
+
 if __name__ == "__main__":
     import sys
-    if len(sys.argv) < 3:
-        print("Usage: python weather_diary.py <models_dir> <image_path>")
+    if len(sys.argv) < 2:
+        print("Usage: python weather_diary.py <image_path> [models_dir]")
         sys.exit(1)
-    extractor = WeatherDiaryExtractor(sys.argv[1])
-    print(json.dumps(extractor.extract(sys.argv[2]), indent=2))
+    models_dir = sys.argv[2] if len(sys.argv) > 2 else None
+    print(json.dumps(extract(sys.argv[1], models_dir), indent=2))
