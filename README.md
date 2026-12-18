@@ -30,6 +30,20 @@ Average classification accuracy: **95.0%** on 30-page holdout set.
 
 ## Quick Start
 
+### Production interface (recommended)
+
+One call reads a page and returns one structured result: weather symbols, measurements and the Spanish description.
+
+```python
+from pipeline import process_page, process_folder
+
+result = process_page("diary_page.png")
+results = process_folder("diary_pages/", limit=5)
+```
+
+Every result has the same structure: `page`, `weather`, `measurements` and `description`. If a page does not complete, `status` (partial or failed) and `errors` are added. Processing details (timing, sources, image fingerprint, `schema_version` 1.0) are kept in the saved file and available with `result.to_dict(full=True)`. Symbols and numbers come from the local ResNet-18 models and the description from the HuggingFace Space. If the Space is unavailable, the result is `partial` and keeps the symbols and numbers. Complete results are saved by image fingerprint (set `OPEN_SENSING_RESULTS_DIR` to choose the folder), so the same image is never processed twice.
+
+
 ### Use the API (Recommended, includes the Spanish description)
 
 ```python
@@ -87,6 +101,7 @@ Open `demo.ipynb` in Google Colab for a step by step demo: one page, a local bat
 weather_diary.py Core extraction pipeline (6 ResNet-18 models)
 api.py FastAPI server for self-hosting (classification + regression)
 app.py HuggingFace Space version (ResNet + Qwen VLM, reference copy)
+pipeline.py Production interface: process_page() and process_folder()
 client.py Production API client for the deployed HuggingFace Space
 demo.ipynb Colab demo: single page, batch runs with resume, local vs API check
 models/ 6 ResNet-18 model checkpoints (Git LFS, 269 MB total)
